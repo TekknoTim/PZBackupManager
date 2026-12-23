@@ -1,5 +1,9 @@
 PZ Backup Manager Changelog:
 
+[v0.8.1] - [23.12.2026] - [Project Zomboid Build 42.23 Support]
+1. - Fixed: The app couldn't communicate with the mod anymore since Project Zomboid Build 42.23. The game now keeps every file a mod writes in "%USERPROFILE%\Zomboid\mod_storage\pzbackupmanager\" instead of "%USERPROFILE%\Zomboid\Lua\". The app now detects the game build (via "%USERPROFILE%\Zomboid\version.txt") and uses the matching folder. Build 41 and older Build 42 versions keep using the Lua folder.
+2. - Added: Existing mod files (settings, Version.txt, Backup_History.csv, hook file) are copied from the old Lua folder into mod_storage once, if they don't exist there yet.
+
 [v0.8.0] - [29.10.2026] - [UI Scaling & Restore Safety]
 1. - Fixed: The UI is now correctly scaled, when Windows display scaling is used (125%, 175%, ...). This includes the main window and the about window.
 2. - Fixed: The window shrank while a backup was running and didn't recover its size afterwards.

@@ -204,12 +204,109 @@ namespace ZomboidBackupManager
             PrintDebug($"[Configuration] - [DoUpdate] - [Update done]");
         }
 
+        // Reads the version of the last started Project Zomboid build from %USERPROFILE%\Zomboid\version.txt (e.g. "42.23.0 bda9fe80f6 ...").
+        private static Version? GetLastStartedGameVersion()
+        {
+            try
+            {
+                string path = userProfilePATH + relativeGameVersionFilePATH;
+                if (!File.Exists(path))
+                {
+                    return null;
+                }
+                string firstLine = File.ReadLines(path).FirstOrDefault() ?? string.Empty;
+                string versionToken = firstLine.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
+                string[] parts = versionToken.Split('.');
+                if (parts.Length >= 2 && int.TryParse(parts[0], out int major) && int.TryParse(parts[1], out int minor))
+                {
+                    return new Version(major, minor);
+                }
+            }
+            catch (Exception ex)
+            {
+                PrintDebug($"[Configuration] - [GetLastStartedGameVersion] - [Could not read game version] - [{ex.Message}]", 1);
+            }
+            return null;
+        }
+
+        private static bool GameUsesModStorage()
+        {
+            Version? gameVersion = GetLastStartedGameVersion();
+            if (gameVersion != null)
+            {
+                return gameVersion >= firstModStorageGameVersion;
+            }
+            return Directory.Exists(userProfilePATH + relativeModStorageRootPATH);
+        }
+
+        // Copies files of the mod from the old Lua folder into mod_storage, if they don't exist there yet.
+        // The game itself does the same when reading, so nothing gets lost (settings, Version.txt, Backup_History.csv, ...).
+        private static void MigrateLegacyModData()
+        {
+            string legacyBase = userProfilePATH + relativeLegacyModDataPATH;
+            try
+            {
+                string legacyHook = legacyBase + hookFileName;
+                if (File.Exists(legacyHook) && !File.Exists(absoluteHookFilePATH))
+                {
+                    File.Copy(legacyHook, absoluteHookFilePATH);
+                }
+
+                string legacyModFolder = legacyBase + modFolderName;
+                if (!Directory.Exists(legacyModFolder))
+                {
+                    return;
+                }
+                foreach (string source in Directory.GetFiles(legacyModFolder, "*", SearchOption.AllDirectories))
+                {
+                    string target = Path.Combine(modDataBasePATH + modFolderName, Path.GetRelativePath(legacyModFolder, source));
+                    if (File.Exists(target))
+                    {
+                        continue;
+                    }
+                    string? targetDir = Path.GetDirectoryName(target);
+                    if (!string.IsNullOrEmpty(targetDir))
+                    {
+                        Directory.CreateDirectory(targetDir);
+                    }
+                    File.Copy(source, target);
+                }
+            }
+            catch (Exception ex)
+            {
+                PrintDebug($"[Configuration] - [MigrateLegacyModData] - [Copying old mod files failed] - [{ex.Message}]", 2);
+            }
+        }
+
+        // Chooses the folder, the mod uses for its files, depending on the Project Zomboid build and sets all paths, that depend on it.
+        public static void ResolveModDataPaths()
+        {
+            usesModStorage = GameUsesModStorage();
+            modDataBasePATH = userProfilePATH + (usesModStorage ? relativeModStoragePATH : relativeLegacyModDataPATH);
+            absoluteHookFilePATH = modDataBasePATH + hookFileName;
+            absoluteModVersionFilePATH = modDataBasePATH + modFolderName + @"\Version.txt";
+            absoluteBackupHistoryFilePATH = modDataBasePATH + modFolderName + @"\Backup_History.csv";
+            try
+            {
+                Directory.CreateDirectory(modDataBasePATH);
+            }
+            catch (Exception ex)
+            {
+                PrintDebug($"[Configuration] - [ResolveModDataPaths] - [Could not create {modDataBasePATH}] - [{ex.Message}]", 2);
+            }
+            if (usesModStorage)
+            {
+                MigrateLegacyModData();
+            }
+            PrintDebug($"[Configuration] - [ResolveModDataPaths] - [usesModStorage = {usesModStorage}] - [modDataBasePATH = {modDataBasePATH}]");
+        }
+
         private static void WriteModVersionFile()
         {
             string? dirPath = Path.GetDirectoryName(absoluteModVersionFilePATH);
             if (string.IsNullOrWhiteSpace(dirPath))
             {
-                dirPath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + @"\Zomboid\lua\PZBackupManager\";
+                dirPath = modDataBasePATH + @"PZBackupManager\";
             }
             if (!System.IO.Directory.Exists(dirPath))
             {
@@ -237,8 +334,8 @@ namespace ZomboidBackupManager
         }
 
         //General Properties:
-        private static readonly float version = 2610.29f;
-        public static readonly string appVersion = "v0.8.0";
+        private static readonly float version = 2612.23f;
+        public static readonly string appVersion = "v0.8.1";
         public static bool initRunning;
 
 
@@ -256,9 +353,17 @@ namespace ZomboidBackupManager
 
 
         //Private Path Properties:
-        private static readonly string relativeHookFilePATH = @"\Zomboid\lua\PZBaManagerHook.ini";
-        private static readonly string relativeModVersionFilePATH = @"\Zomboid\lua\PZBackupManager\Version.txt";
-        private static readonly string relativeBackupHistoryFilePATH = @"\Zomboid\lua\PZBackupManager\Backup_History.csv";
+        // Folder the mod reads & writes its files in (hook file, Version.txt, Backup_History.csv, ...).
+        // Up to Build 42.22 (and in Build 41) this is %USERPROFILE%\Zomboid\Lua\.
+        // Since Build 42.23 the game keeps every file a mod writes in %USERPROFILE%\Zomboid\mod_storage\<modid in lower case>\
+        // and only falls back to the old Lua folder for reading files, that don't exist there yet.
+        private static readonly string relativeLegacyModDataPATH = @"\Zomboid\Lua\";
+        private static readonly string relativeModStorageRootPATH = @"\Zomboid\mod_storage\";
+        private static readonly string relativeModStoragePATH = @"\Zomboid\mod_storage\pzbackupmanager\";
+        private static readonly string relativeGameVersionFilePATH = @"\Zomboid\version.txt";
+        private const string hookFileName = @"PZBaManagerHook.ini";
+        private const string modFolderName = @"PZBackupManager";
+        private static readonly Version firstModStorageGameVersion = new Version(42, 23);
         private static readonly string relativeSavegamePATH = @"\Zomboid\Saves\";
         private static readonly string baseBackupFolderPATH = Application.StartupPath + @"Backups";
 
@@ -271,9 +376,11 @@ namespace ZomboidBackupManager
 
         public static string userProfilePATH = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         public static string absoluteSavegamePATH = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + relativeSavegamePATH;
-        public static string absoluteHookFilePATH = userProfilePATH + relativeHookFilePATH;
-        public static string absoluteModVersionFilePATH = userProfilePATH + relativeModVersionFilePATH;
-        public static string absoluteBackupHistoryFilePATH = userProfilePATH + relativeBackupHistoryFilePATH;
+        public static string modDataBasePATH = userProfilePATH + relativeLegacyModDataPATH;
+        public static bool usesModStorage = false;
+        public static string absoluteHookFilePATH = modDataBasePATH + hookFileName;
+        public static string absoluteModVersionFilePATH = modDataBasePATH + modFolderName + @"\Version.txt";
+        public static string absoluteBackupHistoryFilePATH = modDataBasePATH + modFolderName + @"\Backup_History.csv";
         public static string currentBaseBackupFolderPATH = Application.StartupPath + @"Backups";
 
         public static string currentLoadedSavegame = string.Empty;
@@ -358,6 +465,7 @@ namespace ZomboidBackupManager
             PrintDebug("-------------======================================================-------------");
             PrintDebug("--------------------------[ Starting Initialization! ]--------------------------");
             PrintDebug("-------------======================================================-------------");
+            ResolveModDataPaths();
             WriteModVersionFile();
             PrintDebug($"---------[userProfilePATH = {userProfilePATH}]---------");
             PrintDebug("-------------======================================================-------------");

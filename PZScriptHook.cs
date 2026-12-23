@@ -64,6 +64,8 @@ namespace ZomboidBackupManager
             checkTimer.Interval = 2000;
             checkTimer.Tick += CheckTimer_Tick;
 
+            // The game may have been started (or updated) after this app, so check again, where the mod keeps its files.
+            Configuration.ResolveModDataPaths();
             string? path = Path.GetDirectoryName(Configuration.absoluteHookFilePATH);
 
             //MessageBox.Show($"[PZScriptHook] - [path = {path}]");

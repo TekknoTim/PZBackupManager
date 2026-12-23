@@ -19,6 +19,8 @@ namespace ZomboidBackupManager
         {
             InitializeComponent();
             VersionLabel.Text = appVersion;
+            FolderPathShortCutsDropDownItemD.ToolTipText = "Full Path: " + Path.GetDirectoryName(Configuration.absoluteHookFilePATH);
+            FolderPathShortCutsDropDownItemE.ToolTipText = "Full Path: " + Path.GetDirectoryName(Configuration.absoluteModVersionFilePATH);
             this.DoubleBuffered(true);
             PZBackupManagerLogoPictureBox.DoubleBuffered(true);
             SteamLogoPictureBox.DoubleBuffered(true);
